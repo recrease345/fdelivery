@@ -20,7 +20,7 @@ func (r WorkflowStartsRepo) Save(ctx context.Context, q order.Querier, eventID u
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
 			if pgErr.Code == "23505" && pgErr.ConstraintName == "workflow_starts_pkey" {
-				return order.ErrWorkflowIsAlreadyStarted
+				return order.ErrEventAlreadyProcessed
 			}
 		}
 

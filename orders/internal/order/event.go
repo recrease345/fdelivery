@@ -49,13 +49,14 @@ func NewEvent(id uuid.UUID, eventType EventType, aggregateID uuid.UUID, payload 
 }
 
 var (
-	ErrDuplicateIdempotencyKey  = errors.New("duplicete idempotency key")
-	ErrKeyNotFound              = errors.New("idempotency key not found")
-	ErrInvalidEventID           = errors.New("invalid event id")
-	ErrInvalidEventAggregateID  = errors.New("invalid aggregate id")
-	ErrInvalidEventType         = errors.New("invalid event type")
-	ErrEventNotMapped           = errors.New("event not mapped")
-	ErrWorkflowIsAlreadyStarted = errors.New("workflow is already started")
+	ErrDuplicateIdempotencyKey = errors.New("duplicete idempotency key")
+	ErrKeyNotFound             = errors.New("idempotency key not found")
+	ErrInvalidEventID          = errors.New("invalid event id")
+	ErrInvalidEventAggregateID = errors.New("invalid aggregate id")
+	ErrInvalidEventType        = errors.New("invalid event type")
+	ErrEventNotMapped          = errors.New("event not mapped")
+	ErrEventAlreadyProcessed   = errors.New("event is already processed")
+	ErrWorkflowAlreadyStarted  = errors.New("workflow is already started")
 )
 
 var eventsByStatus = map[Status]EventType{

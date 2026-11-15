@@ -35,22 +35,22 @@ type Consumer struct {
 	log          *slog.Logger
 	txRunner     TxRunner
 	workflowRepo WorkflowRepo
-	workflow     TemporalAdapter
+	workflow     WorkflowStarter
 }
 
-func NewConsumer(brokers []string, log *slog.Logger, txRunner TxRunner, workflowRepo WorkflowRepo, workflow TemporalAdapter) *Consumer {
+func NewConsumer(brokers []string, log *slog.Logger, txRunner TxRunner, workflowRepo WorkflowRepo, workflow WorkflowStarter) *Consumer {
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:        brokers,
-		Topic:          "OrderCreated",
-		GroupID:        "order-created-group-v1",
+		Topic:          TopicOrdersEvents,
+		GroupID:        GroupOrderCreated,
 		StartOffset:    kafka.FirstOffset,
 		CommitInterval: 0,
 	})
 
 	w := &kafka.Writer{
 		Addr:     kafka.TCP(brokers...),
-		Topic:    "OrderCreated-dlq",
-		Balancer: &kafka.LeastBytes{},
+		Topic:    TopicOrdersEventsDLQ,
+		Balancer: &kafka.Hash{},
 	}
 
 	return &Consumer{
@@ -94,9 +94,28 @@ func (c *Consumer) Start(ctx context.Context) {
 			continue
 		}
 
-		var event order.Event
-		if err := json.Unmarshal(msg.Value, &event); err != nil {
+		var eventEnvelope eventEnvelope
+		if err := json.Unmarshal(msg.Value, &eventEnvelope); err != nil {
 			c.log.Error("failed to unmarshal message", "error", err, "offset", msg.Offset, "raw", string(msg.Value))
+
+			c.handleDeadLetter(ctx, msg, err)
+
+			if ctx.Err() != nil {
+				return
+			}
+
+			c.commit(ctx, msg)
+			continue
+		}
+
+		event, err := order.NewEvent(eventEnvelope.ID,
+			eventEnvelope.EventType,
+			eventEnvelope.AggregateID,
+			eventEnvelope.Payload,
+			eventEnvelope.OccurredAt,
+		)
+		if err != nil {
+			c.log.Error("failed parse new event", "error", err, "offset", msg.Offset, "msg", string(msg.Value))
 
 			c.handleDeadLetter(ctx, msg, err)
 
@@ -116,7 +135,7 @@ func (c *Consumer) Start(ctx context.Context) {
 			continue
 		}
 
-		if err := c.processWithJitterRetries(ctx, event); err != nil {
+		if err := c.processWithJitterRetries(ctx, *event); err != nil {
 			if errors.Is(err, context.Canceled) {
 				return
 			}
@@ -134,6 +153,7 @@ func (c *Consumer) Start(ctx context.Context) {
 			}
 		}
 
+		c.log.Info("Message consume from kafka", "topic", msg.Topic, "order_id", event.AggregateID)
 		c.commit(ctx, msg)
 	}
 }
@@ -144,12 +164,16 @@ func (c *Consumer) handleEvent(ctx context.Context, event order.Event) error {
 
 	return c.txRunner.WithinTx(attemptCtx, func(ctx context.Context, q order.Querier) error {
 		if err := c.workflowRepo.Save(ctx, q, event.ID, event.AggregateID); err != nil {
+			if errors.Is(err, order.ErrEventAlreadyProcessed) {
+				return err
+			}
+
 			return err
 		}
 
-		err := c.workflow.StartWorkflow(ctx, event.ID)
+		err := c.workflow.StartWorkflow(ctx, event.AggregateID)
 		if err != nil {
-			if errors.Is(err, order.ErrWorkflowIsAlreadyStarted) {
+			if errors.Is(err, order.ErrWorkflowAlreadyStarted) {
 				return nil
 			}
 
@@ -167,6 +191,10 @@ func (c *Consumer) processWithJitterRetries(ctx context.Context, event order.Eve
 	for attempt := 1; attempt <= procMaxRetries; attempt++ {
 		lastErr = c.handleEvent(ctx, event)
 		if lastErr == nil {
+			return nil
+		}
+
+		if errors.Is(lastErr, order.ErrEventAlreadyProcessed) {
 			return nil
 		}
 
@@ -189,7 +217,7 @@ func (c *Consumer) processWithJitterRetries(ctx context.Context, event order.Eve
 		sleep := rand.N(backoff + 1)
 
 		if !sleepWithCtx(ctx, sleep) {
-			return context.Canceled
+			return ctx.Err()
 		}
 
 		if backoff > procMaxLimit/time.Duration(procBackoffMultiplier) {
@@ -230,6 +258,10 @@ func (c *Consumer) handleDeadLetter(ctx context.Context, msg kafka.Message, err 
 			return
 		}
 
+		//
+		// ПОТОМ ПЕРЕДЕЛАТЬ ПО НОРМАЛЬНОМУУ
+		// залить на локальный диск, пойти дальше
+		// и релей горутина разберется и зальет в dlq когда он оживится!
 		c.log.Error("CRITICAL: failed to write dlq, dumping raw message to logs",
 			"dlq_error", dlqErr,
 			"processing_error", err,
