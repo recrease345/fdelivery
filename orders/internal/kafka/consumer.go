@@ -48,9 +48,10 @@ func NewConsumer(brokers []string, log *slog.Logger, txRunner TxRunner, workflow
 	})
 
 	w := &kafka.Writer{
-		Addr:     kafka.TCP(brokers...),
-		Topic:    TopicOrdersEventsDLQ,
-		Balancer: &kafka.Hash{},
+		Addr:         kafka.TCP(brokers...),
+		Topic:        TopicOrdersEventsDLQ,
+		Balancer:     &kafka.Hash{},
+		RequiredAcks: kafka.RequireAll,
 	}
 
 	return &Consumer{

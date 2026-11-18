@@ -17,9 +17,10 @@ type KafkaProducer struct {
 
 func NewKafkaProducer(brokers []string, log *slog.Logger) *KafkaProducer {
 	w := &kafka.Writer{
-		Addr:     kafka.TCP(brokers...),
-		Topic:    TopicOrdersEvents,
-		Balancer: &kafka.Hash{},
+		Addr:         kafka.TCP(brokers...),
+		Topic:        TopicOrdersEvents,
+		Balancer:     &kafka.Hash{},
+		RequiredAcks: kafka.RequireAll,
 	}
 
 	return &KafkaProducer{
@@ -29,7 +30,15 @@ func NewKafkaProducer(brokers []string, log *slog.Logger) *KafkaProducer {
 }
 
 func (p *KafkaProducer) Publish(ctx context.Context, event order.Event) error {
-	jsonMsg, err := json.Marshal(event)
+	eventEnvelope := eventEnvelope{
+		ID:          event.ID,
+		EventType:   event.Type,
+		AggregateID: event.AggregateID,
+		Payload:     event.Payload,
+		OccurredAt:  event.CreatedAt,
+	}
+
+	jsonMsg, err := json.Marshal(eventEnvelope)
 	if err != nil {
 		return fmt.Errorf("failed to marshal event: %w", err)
 	}

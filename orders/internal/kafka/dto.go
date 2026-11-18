@@ -9,9 +9,9 @@ import (
 )
 
 type eventEnvelope struct {
-	ID          uuid.UUID       `json:"id"`
+	ID          uuid.UUID       `json:"event_id"`
 	AggregateID uuid.UUID       `json:"aggregate_id"`
 	EventType   order.EventType `json:"event_type"`
 	Payload     json.RawMessage `json:"payload"`
-	OccurredAt   time.Time       `json:"occurred_at"`
+	OccurredAt  time.Time       `json:"occurred_at"`
 }

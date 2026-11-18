@@ -57,6 +57,7 @@ var (
 	ErrEventNotMapped          = errors.New("event not mapped")
 	ErrEventAlreadyProcessed   = errors.New("event is already processed")
 	ErrWorkflowAlreadyStarted  = errors.New("workflow is already started")
+	ErrEventNotFound           = errors.New("event not found")
 )
 
 var eventsByStatus = map[Status]EventType{

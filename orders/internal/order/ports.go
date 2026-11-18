@@ -33,8 +33,9 @@ type IdempotencyRepository interface {
 
 type OutboxRepository interface {
 	Save(ctx context.Context, q Querier, ev Event) error
+	GetByID(ctx context.Context, aggregateID uuid.UUID, eventType EventType) (*Event, error)
 }
 
-type EventPublisher interface { 
+type EventPublisher interface {
 	Publish(ctx context.Context, ev Event) error
 }

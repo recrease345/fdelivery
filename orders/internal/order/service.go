@@ -111,6 +111,29 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) (*CreateResult,
 				return nil, fmt.Errorf("failed to get idempotency key: %w", err)
 			}
 
+			replayEvent, err := s.outbox.GetByID(ctx, orderId, event.Type)
+			if err != nil {
+				if errors.Is(err, ErrEventNotFound) {
+					s.log.Error("CRITICAL: failed to get replay event", "error", err, "event_id", event.ID, "aggregate_id", orderId)
+
+					return &CreateResult{
+						OrderID:      orderId,
+						ResponseBody: replayResponseBody,
+						Replay:       true,
+					}, nil
+				}
+
+				return nil, fmt.Errorf("failed to get replay event: %w", err)
+			}
+
+			pubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second*3)
+			defer cancel()
+			if err := s.pub.Publish(pubCtx, *replayEvent); err != nil {
+				s.log.Error("failed to publish replay event", "error", err, "event_id", event.ID, "aggregate_id", orderId)
+			}
+
+			cancel()
+
 			return &CreateResult{
 				OrderID:      orderId,
 				ResponseBody: replayResponseBody,
