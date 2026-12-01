@@ -119,8 +119,9 @@ services:
       DB_PORT: ${POSTGRES_PORT}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PWD: ${POSTGRES_PASSWORD}
-      POSTGRES_SEEDS: postgres
+      POSTGRES_SEEDS: postgres   
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+      SKIP_DEFAULT_NAMESPACE_CREATION: false 
     image: temporalio/auto-setup:1.23
     networks:
       - fdelivery_net
@@ -148,8 +149,9 @@ services:
         condition: service_healthy
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
-      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
-    image: temporalio/ui:2.54.1
+      - TEMPORAL_CORS_ORIGINS=http://localhost:8080
+      - TEMPORAL_UI_DISABLE_CSP=true
+    image: temporalio/ui:2.26.2
     networks:
       - fdelivery_net
     ports:
@@ -183,6 +185,8 @@ services:
       postgres:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      temporal:
         condition: service_healthy
     restart: unless-stopped  
 
