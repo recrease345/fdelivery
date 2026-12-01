@@ -137,6 +137,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DEV-ONLY
 func (h *Handler) Transit(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBytesReader)
 

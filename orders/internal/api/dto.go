@@ -21,8 +21,8 @@ type TransitOrderReq struct {
 }
 
 type CreateOrderResp struct {
-	OrderID uuid.UUID    `json:"order_id" validate:"required"`
-	Status  order.Status `json:"status" example:"created"`
+	OrderID uuid.UUID    `json:"order_id"`
+	Status  order.Status `json:"status"`
 }
 
 type OrderResp struct {
