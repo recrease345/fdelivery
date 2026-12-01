@@ -186,6 +186,8 @@ services:
         condition: service_healthy
     restart: unless-stopped  
 
+    stop_grace_period: 15s  
+
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.orders-router.rule=PathPrefix(`/orders`)"

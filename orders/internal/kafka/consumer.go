@@ -165,10 +165,6 @@ func (c *Consumer) handleEvent(ctx context.Context, event order.Event) error {
 
 	return c.txRunner.WithinTx(attemptCtx, func(ctx context.Context, q order.Querier) error {
 		if err := c.workflowRepo.Save(ctx, q, event.ID, event.AggregateID); err != nil {
-			if errors.Is(err, order.ErrEventAlreadyProcessed) {
-				return err
-			}
-
 			return err
 		}
 

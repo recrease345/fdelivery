@@ -5,16 +5,19 @@ import (
 	"errors"
 	"fdelivery_orders/internal/api"
 	"fdelivery_orders/internal/config"
+	"fdelivery_orders/internal/kafka"
 	"fdelivery_orders/internal/logger"
 	"fdelivery_orders/internal/order"
 	"fdelivery_orders/internal/storage/pg"
+	"fdelivery_orders/internal/temporaladapt"
 	"log"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"go.temporal.io/sdk/client"
 )
 
 // @title orders
@@ -33,7 +36,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	pool, err := pg.NewPool(ctx, *cfg)
 	if err != nil {
 		slogger.Error("failed to create pool", "error", err)
@@ -42,11 +47,44 @@ func main() {
 
 	ordersRepo := pg.NewOrderRepo(pool)
 	keysRepo := pg.NewKeysRepo(pool)
-	outboxRepo := pg.NewOutboxRepo()
+	outboxRepo := pg.NewOutboxRepo(pool)
+	workflowRepo := pg.WorkflowStartsRepo{}
 	tx := pg.NewTxManager(pool)
-	pub := nopPublisher{log: slogger}
 
-	svc := order.NewService(ordersRepo, keysRepo, outboxRepo, tx, &pub, slogger)
+	temporalClient, err := client.Dial(client.Options{
+		HostPort: cfg.TemporalPort, Logger: temporaladapt.SlogAdapter{L: slogger},
+	})
+	if err != nil {
+		slogger.Error("failed to create temporal client", "error", err)
+		os.Exit(1)
+	}
+
+	workflowWorker := temporaladapt.NewWorker(temporalClient)
+	workflowStarter := temporaladapt.NewStarter(temporalClient)
+
+	producer := kafka.NewKafkaProducer(cfg.Brokers, slogger)
+	consumer := kafka.NewConsumer(cfg.Brokers, slogger, tx, workflowRepo, workflowStarter)
+
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		consumer.Start(ctx)
+	}()
+
+	workerDone := make(chan struct{})
+	stopWorker := make(chan interface{})
+
+	serverErr := make(chan error, 2)
+
+	go func() {
+		defer close(workerDone)
+		if err := workflowWorker.Run(stopWorker); err != nil {
+			slogger.Error("worker stopped with error", "error", err)
+			serverErr <- err
+		}
+	}()
+
+	svc := order.NewService(ordersRepo, keysRepo, outboxRepo, tx, producer, slogger)
 	h := api.NewHandler(svc, slogger)
 
 	// маршрутизация
@@ -92,28 +130,54 @@ func main() {
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slogger.Error("server error", "error", err)
+			serverErr <- err
 		}
 	}()
 
-	<-quit
+	select {
+	case <-quit:
+	case <-serverErr:
+	}
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 8*time.Second)
 
 	defer shutdownCancel()
-
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slogger.Error("Server stopped forcibly", "error", err)
 	}
+	cancel()
+	select {
+	case <-consumerDone:
+	case <-shutdownCtx.Done():
+		slogger.Error("consumer didnt stopped at budget")
+	}
+	close(stopWorker)
+	select {
+	case <-workerDone:
+	case <-shutdownCtx.Done():
+		slogger.Error("worker didnt stopped at budget")
+	}
 
-	pool.Close()
+	producer.Close()
+	temporalClient.Close()
+
+	done := make(chan struct{})
+	timeout := time.Second * 5
+
+	go func() {
+		pool.Close()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		stat := pool.Stat()
+		slogger.Error("database pool didnt stopped at budget",
+			"acquired_conns", stat.AcquiredConns(),
+			"total_Conns", stat.TotalConns(),
+			"idle_conns", stat.IdleConns())
+	}
+
 	slogger.Info("Server stopped")
-}
-
-type nopPublisher struct{ log *slog.Logger }
-
-func (p *nopPublisher) Publish(_ context.Context, ev order.Event) error {
-	p.log.Warn("publisher: nop-stab, event stays in outbox",
-		"event", ev)
-
-	return nil
 }

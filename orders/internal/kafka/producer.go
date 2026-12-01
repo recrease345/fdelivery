@@ -56,3 +56,7 @@ func (p *KafkaProducer) Publish(ctx context.Context, event order.Event) error {
 	p.log.Info("Message sent to kafka", "topic", p.writer.Topic, "order_id", event.AggregateID)
 	return nil
 }
+
+func (p *KafkaProducer) Close() error {
+	return p.writer.Close()
+}

@@ -12,6 +12,8 @@ type Config struct {
 	DBMaxConnLifetime time.Duration `env:"DB_MAX_CONN_LIFETIME" env-required:"true"`
 	DBMaxConnIdleTime time.Duration `env:"DB_MAX_CONN_IDLE_TIME" env-required:"true"`
 	DBURL             string        `env:"DB_URL" env-required:"true"`
+	Brokers           []string      `env:"KAFKA_BROKERS" env-required:"true"`
+	TemporalPort      string        `env:"TEMPORAL_PORT" env-required:"true"`
 }
 
 func LoadCFG() (*Config, error) {
