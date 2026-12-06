@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE IF NOT EXISTS orders.outbox (
     event_id UUID PRIMARY KEY,
     event_type TEXT NOT NULL,

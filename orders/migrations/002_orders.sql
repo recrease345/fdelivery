@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE IF NOT EXISTS orders.orders (
     id UUID NOT NULL PRIMARY KEY,
     user_id UUID NOT NULL,
