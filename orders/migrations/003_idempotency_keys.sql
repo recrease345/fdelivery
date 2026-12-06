@@ -1,3 +1,4 @@
+-- +goose Up
 CREATE TABLE IF NOT EXISTS orders.idempotency_keys (
     key TEXT PRIMARY KEY,
     order_id UUID NOT NULL,

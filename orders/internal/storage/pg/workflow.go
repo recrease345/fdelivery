@@ -13,7 +13,7 @@ import (
 type WorkflowStartsRepo struct{}
 
 func (r WorkflowStartsRepo) Save(ctx context.Context, q order.Querier, eventID uuid.UUID, orderID uuid.UUID) error {
-	query := `INSERT INTO workflow_starts (event_id, order_id)
+	query := `INSERT INTO orders.workflow_starts (event_id, order_id)
 	VALUES ($1, $2)`
 
 	if _, err := q.Exec(ctx, query, eventID, orderID); err != nil {

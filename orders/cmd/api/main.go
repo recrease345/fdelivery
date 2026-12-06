@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fdelivery_orders/internal/api"
 	"fdelivery_orders/internal/config"
@@ -10,6 +11,8 @@ import (
 	"fdelivery_orders/internal/order"
 	"fdelivery_orders/internal/storage/pg"
 	"fdelivery_orders/internal/temporaladapt"
+	"fdelivery_orders/migrations"
+	"flag"
 	"log"
 	"net/http"
 	"os"
@@ -17,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 	"go.temporal.io/sdk/client"
 )
 
@@ -34,6 +39,35 @@ func main() {
 	if err != nil {
 		slogger.Error("failed to load config", "error", err)
 		os.Exit(1)
+	}
+
+	// флаг чек
+	migrateOnly := flag.Bool("migrate", false, "run db migrations and exit")
+	flag.Parse()
+
+	if *migrateOnly {
+		db, err := sql.Open("pgx", cfg.DBURL)
+		if err != nil {
+			slogger.Error("failed to connect to database for migrations", "error", err)
+			os.Exit(1)
+		}
+		defer db.Close()
+
+		goose.SetBaseFS(migrations.FS)
+
+		if err := goose.SetDialect("postgres"); err != nil {
+			slogger.Error("failed to set goose dialect", "error", err)
+			os.Exit(1)
+		}
+
+		goose.SetTableName("goose_db_version_payment")
+
+		if err := goose.Up(db, "."); err != nil {
+			slogger.Error("migration failed", "error", err)
+			os.Exit(1)
+		}
+
+		os.Exit(0)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
