@@ -9,6 +9,7 @@ import (
 	"fdelivery_payment/internal/storage/pg"
 	"fdelivery_payment/migrations"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -39,27 +40,11 @@ func main() {
 	flag.Parse()
 
 	if *migrateOnly {
-		db, err := sql.Open("pgx", cfg.DBURL)
-		if err != nil {
-			slogger.Error("failed to connect to database for migrations", "error", err)
-			os.Exit(1)
-		}
-		defer db.Close()
-
-		goose.SetBaseFS(migrations.FS)
-
-		if err := goose.SetDialect("postgres"); err != nil {
-			slogger.Error("failed to set goose dialect", "error", err)
-			os.Exit(1)
-		}
-
-		goose.SetTableName("goose_db_version_payment")
-
-		if err := goose.Up(db, "."); err != nil {
+		if err := runMigrations(cfg.DBURL); err != nil {
 			slogger.Error("migration failed", "error", err)
 			os.Exit(1)
 		}
-
+		slogger.Info("migrations successfully")
 		os.Exit(0)
 	}
 
@@ -147,4 +132,34 @@ func main() {
 	}
 
 	slogger.Info("Server stopped")
+}
+
+func runMigrations(dbURL string) error {
+	db, err := sql.Open("pgx", dbURL)
+	if err != nil {
+		return fmt.Errorf("open db: %w", err)
+	}
+	defer db.Close()
+
+	pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer pingCancel()
+
+	if err := db.PingContext(pingCtx); err != nil {
+		return fmt.Errorf("db is unreachable: %w", err)
+	}
+
+	goose.SetBaseFS(migrations.FS)
+	if err := goose.SetDialect("postgres"); err != nil {
+		return fmt.Errorf("set goose dialect: %w", err)
+	}
+	goose.SetTableName("goose_db_version_payment")
+
+	upCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	if err := goose.UpContext(upCtx, db, "."); err != nil {
+		return fmt.Errorf("goose up: %w", err)
+	}
+
+	return nil
 }
