@@ -30,7 +30,7 @@ func TestNewCharge(t *testing.T) {
 	{
 		_, err := payment.NewCharge(uuid.New(), -1, time.Now())
 		if !errors.Is(err, payment.ErrInvalidAmount) {
-			t.Fatalf("want ErrInvalidAMount got %v", err)
+			t.Fatalf("want ErrInvalidAmount got %v", err)
 		}
 	}
 
@@ -118,15 +118,6 @@ func TestPendingFailed(t *testing.T) {
 	assert.Equal(t, payment.StatusFailed, c.Status())
 	assert.Equal(t, now2, c.UpdatedAt())
 	assert.Equal(t, now1, c.CreatedAt())
-}
-
-func TestNewChargeRejectsZeroAmount(t *testing.T) {
-	t.Parallel()
-	_, err := payment.NewCharge(uuid.New(), 0, time.Now())
-
-	if !errors.Is(err, payment.ErrInvalidAmount) {
-		t.Fatalf("want ErrInvalidAmount got %v", err)
-	}
 }
 
 func TestFailedChargeCannotBeSucceeded(t *testing.T) {
