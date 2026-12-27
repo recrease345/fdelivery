@@ -4,6 +4,7 @@ import (
 	"context"
 	"fdelivery_orders/internal/order"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -24,18 +25,24 @@ func (m *TxManager) WithinTx(ctx context.Context, fn func(ctx context.Context, q
 
 	defer func() {
 		if p := recover(); p != nil {
-			_ = tx.Rollback(context.WithoutCancel(ctx))
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = tx.Rollback(ctx)
 			panic(p)
 		}
 	}()
 
 	if err := fn(ctx, tx); err != nil {
-		_ = tx.Rollback(context.WithoutCancel(ctx))
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(ctx)
 		return err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		_ = tx.Rollback(context.WithoutCancel(ctx))
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(ctx)
 		return fmt.Errorf("commit tx: %w", err)
 	}
 
