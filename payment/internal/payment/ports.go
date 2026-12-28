@@ -14,7 +14,7 @@ var (
 	ErrChargeConstraintPKEY   = errors.New("charge constraint pkey")
 	ErrChargeConstraintTxnKey = errors.New("charge constraint txn key")
 	ErrChargeNotFound         = errors.New("charge not found")
-	ErrChargeNotPEnding       = errors.New("charge not pending")
+	ErrChargeNotPending       = errors.New("charge not pending")
 )
 
 type Querier interface {
@@ -25,7 +25,7 @@ type Querier interface {
 
 type ChargeRepo interface {
 	InsertPending(ctx context.Context, orderID uuid.UUID, amount int64, now time.Time) error
-	GetByOrderID(ctx context.Context, orderID uuid.UUID) (Charge, error)
+	GetByOrderID(ctx context.Context, orderID uuid.UUID) (*Charge, error)
 	Finalize(ctx context.Context, q Querier, status Status, orderID uuid.UUID, txnID *string, now time.Time) error
 }
 

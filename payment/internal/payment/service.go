@@ -23,7 +23,7 @@ type PaymentService struct {
 	txManager      TxManager
 	outboxRepo     OutboxRepo
 	eventPublisher EventPublisher
-	slog           *slog.Logger
+	logger         *slog.Logger
 }
 
 func NewPaymentService(chargeRepo ChargeRepo,
@@ -39,7 +39,7 @@ func NewPaymentService(chargeRepo ChargeRepo,
 		txManager:      txManager,
 		outboxRepo:     outboxRepo,
 		eventPublisher: eventPublisher,
-		slog:           slog,
+		logger:         slog,
 	}
 }
 
@@ -57,7 +57,7 @@ func (s *PaymentService) Charge(ctx context.Context, orderID uuid.UUID, amount i
 			actualCharge, err := s.chargeRepo.GetByOrderID(ctx, charge.OrderID())
 			if err != nil {
 				if errors.Is(err, ErrChargeNotFound) {
-					slog.Error("CRITICAL: charge not found but pending", "error", err, "charge", charge)
+					s.logger.Error("CRITICAL: charge not found but pending", "error", err, "charge", charge)
 					return "", fmt.Errorf("%w: failed to insert pending: %w", Retryable, err)
 				}
 
@@ -72,11 +72,11 @@ func (s *PaymentService) Charge(ctx context.Context, orderID uuid.UUID, amount i
 			case StatusFailed:
 				return "", fmt.Errorf("%w: charge already failed", NonRetryable)
 			default:
-				slog.Error("unexpected charge status", "charge", actualCharge)
+				s.logger.Error("unexpected charge status", "charge", actualCharge)
 				return "", fmt.Errorf("%w: unexpected status", NonRetryable)
 			}
 		} else if errors.Is(err, ErrChargeConstraintTxnKey) {
-			slog.Error("CRITICAL: txn key constraint violated - adapter bug", "charge", charge, "error", err)
+			s.logger.Error("CRITICAL: txn key constraint violated - adapter bug", "charge", charge, "error", err)
 			return "", fmt.Errorf("%w: failed to insert pending: %w", NonRetryable, err)
 		}
 
@@ -134,7 +134,7 @@ func (s *PaymentService) Charge(ctx context.Context, orderID uuid.UUID, amount i
 			actualCharge, err := s.chargeRepo.GetByOrderID(ctx, charge.OrderID())
 			if err != nil {
 				if errors.Is(err, ErrChargeNotFound) {
-					slog.Error("charge already exists but not found", "charge", charge, "error", err)
+					s.logger.Error("charge already exists but not found", "charge", charge, "error", err)
 					return "", fmt.Errorf("%w: charge not found: %w", Retryable, err)
 				}
 
@@ -149,7 +149,7 @@ func (s *PaymentService) Charge(ctx context.Context, orderID uuid.UUID, amount i
 			case StatusPending:
 				return "", fmt.Errorf("%w: concurrent charge in progress", Retryable)
 			default:
-				slog.Error("unexpected charge status", "charge", actualCharge)
+				s.logger.Error("unexpected charge status", "charge", actualCharge)
 				return "", fmt.Errorf("%w: unexpected status", NonRetryable)
 			}
 
@@ -158,7 +158,7 @@ func (s *PaymentService) Charge(ctx context.Context, orderID uuid.UUID, amount i
 	}
 
 	if err := s.eventPublisher.Publish(ctx, *event); err != nil {
-		slog.Error("failed to publish event", "event", event, "error", err)
+		s.logger.Error("failed to publish event", "event", event, "error", err)
 		return txnID, nil
 	}
 
