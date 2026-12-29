@@ -1,6 +1,6 @@
 package payment
 
-import "errors"
+
 
 type TxnStatus string
 
@@ -11,4 +11,4 @@ const (
 	TxnStatusNotFound   TxnStatus = "not found"
 )
 
-var ErrTxnNotFound = errors.New("transaction not found")
+

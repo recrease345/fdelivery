@@ -15,3 +15,5 @@ tech debts:
 7. НЕЗАКРЫТО: покрыть всё апи swagoo
 
 8. payment/migrations:  004 чеки протестрировать
+
+9. payment service: поле user id в payload payment succeeded

@@ -3,6 +3,7 @@ package payment_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fdelivery_payment/internal/payment"
 	"io"
 	"log/slog"
@@ -69,6 +70,8 @@ func TestServiceHappyPath(t *testing.T) {
 	var p map[string]any
 	require.NoError(t, json.Unmarshal(ev.Payload, &p))
 	assert.Equal(t, "auth_1", p["transaction_id"])
+	assert.Equal(t, orderID.String(), p["order_id"])
+	assert.Equal(t, float64(amount), p["amount"])
 
 	assert.Len(t, env.pub.published, 1)
 }
@@ -120,13 +123,88 @@ func TestServiceRace(t *testing.T) {
 	orderID := uuid.New()
 	amount := int64(100)
 	goTxn := "go_txn"
+	nowGo := time.Now()
 	env.gw.hook = func() {
-		env.repo.Finalize(env.ctx, nil, payment.StatusSucceeded, orderID, &goTxn, time.Now())
+		require.NoError(t, env.repo.Finalize(env.ctx, nil, payment.StatusSucceeded, orderID, &goTxn, nowGo))
+		require.NoError(t, env.outbox.PaymentSucceeded(env.ctx, nil, &payment.Event{CreatedAt: nowGo}))
 	}
 
 	txnID, err := env.svc.Charge(env.ctx, orderID, amount)
 
 	require.NoError(t, err)
 	assert.Equal(t, "go_txn", txnID)
+	assert.Len(t, env.outbox.events, 1)
+	assert.Equal(t, txnID, goTxn)
+	assert.Equal(t, env.outbox.events[0], payment.Event{CreatedAt: nowGo})
 	assert.Equal(t, 1, env.gw.authorizeCalls)
+}
+
+func TestServicePendingMustBeRetryable(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+	orderID := uuid.New()
+	amount := int64(100)
+	now := time.Now()
+
+	require.NoError(t, env.repo.InsertPending(env.ctx, orderID, amount, now))
+
+	_, err := env.svc.Charge(env.ctx, orderID, amount)
+	require.ErrorIs(t, err, payment.Retryable)
+	assert.Equal(t, env.gw.authorizeCalls, 0)
+	assert.Len(t, env.outbox.events, 0)
+	assert.Len(t, env.pub.published, 0)
+	assert.Equal(t, env.repo.fakeCharges[orderID].status, payment.StatusPending)
+}
+
+func TestServiceGatewayDeclined(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+	orderID := uuid.New()
+	amount := int64(100)
+	env.gw.authorizeErr = payment.DeclinedError
+
+	txnID, err := env.svc.Charge(env.ctx, orderID, amount)
+	require.ErrorIs(t, err, payment.NonRetryable)
+	assert.Equal(t, env.gw.authorizeCalls, 1)
+	assert.Len(t, env.outbox.events, 0)
+	assert.Len(t, env.pub.published, 0)
+	assert.Equal(t, env.repo.fakeCharges[orderID].status, payment.StatusFailed)
+	assert.Equal(t, "", txnID)
+}
+
+func TestServicePublishFail(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+	orderID := uuid.New()
+	amount := int64(100)
+	env.pub.publishErr = errors.New("кафка сдохла")
+
+	txnID, err := env.svc.Charge(env.ctx, orderID, amount)
+	require.NoError(t, err)
+	assert.Equal(t, "auth_1", txnID)
+	assert.Equal(t, env.repo.fakeCharges[orderID].status, payment.StatusSucceeded)
+	assert.Len(t, env.outbox.events, 1)
+	assert.Len(t, env.pub.published, 0)
+}
+
+func TestServiceRaceButChargeFailed(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+	orderID := uuid.New()
+	amount := int64(100)
+	nowGo := time.Now()
+
+	env.gw.hook = func() {
+		require.NoError(t, env.repo.Finalize(env.ctx, nil, payment.StatusFailed, orderID, nil, nowGo))
+	}
+	txnID, err := env.svc.Charge(env.ctx, orderID, amount)
+	require.ErrorIs(t, err, payment.NonRetryable)
+	assert.Equal(t, "", txnID)
+	assert.Equal(t, env.gw.authorizeCalls, 1)
+	assert.Len(t, env.outbox.events, 0)
+	assert.Len(t, env.pub.published, 0)
 }
