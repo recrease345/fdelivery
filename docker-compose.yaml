@@ -263,11 +263,9 @@ services:
 
   # МИГРАТОРЫ ДЛЯ СЕРВИСОВ -----------------------------------------------------------------
   orders-migrator:
-    build: 
-      context: ./orders
-      dockerfile: Dockerfile
-
     image: orders-api:latest 
+
+    restart: "no"
 
     command: ["./api", "-migrate"]
 
@@ -282,11 +280,9 @@ services:
         condition: service_healthy
 
   payment-migrator:
-    build: 
-      context: ./payment
-      dockerfile: Dockerfile
-
     image: payment-api:latest
+
+    restart: "no"
 
     command: ["./api", "-migrate"]
 
